@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Item - Lostfy</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="frame">
+    <nav></nav>
+    <div id="flash"></div>
+    <div id="content"></div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const db = await loadDB();
+      const u = me();
+      const id = Number(param('id'));
+      const i = db.items.find(x => x.item_id === id);
+      if (!i) { go('items.html'); return; }
+
+      document.title = `${i.title} - Lostfy`;
+      const who = studentById(db, i.reported_by)?.name || '';
+      const opposite = i.type === 'Lost' ? 'Found' : 'Lost';
+      const matches = db.items.filter(x =>
+        x.type === opposite &&
+        x.category_id === i.category_id &&
+        x.location_id === i.location_id &&
+        x.status === 'Open' &&
+        x.item_id !== id
+      );
+
+      let claimHtml = '';
+      if (u && i.reported_by === u.id && i.status === 'Open') {
+        claimHtml += `<p><button class="btn r" id="mark-done-btn" style="width:100%">Item Found / Returned (Remove from list)</button></p>`;
+      } else if (u && i.reported_by !== u.id) {
+        claimHtml += `<p><a class="btn b" style="width:100%" href="chat.html?item_id=${id}&with=${i.reported_by}">Chat with ${e(who)}</a></p>`;
+      }
+      if (i.type === 'Found' && i.status === 'Open') {
+        if (u && i.reported_by !== u.id) {
+          const mine = db.items.filter(x => x.type === 'Lost' && x.reported_by === u.id && x.status === 'Open');
+          const opts = mine.map(x => `<option value="${x.item_id}">${e(x.title)}</option>`).join('');
+          claimHtml += `<form class="form" id="claim-form"><label>This is mine. Link my Lost report:<select id="lost-sel"><option value="">No lost report</option>${opts}</select></label><button>Send Claim</button></form>`;
+        } else if (!u) {
+          claimHtml = `<p><a class="btn b" href="login.html">Login to chat or claim</a></p>`;
+        }
+      } else if (!u) {
+        claimHtml = `<p><a class="btn b" href="login.html">Login to chat</a></p>`;
+      }
+
+      document.getElementById('content').innerHTML = `
+        <span class="chip ${i.type.toLowerCase()}">${e(i.type)}</span>
+        <span class="chip ${i.status.toLowerCase()}">${e(i.status)}</span>
+        <h1>${e(i.title)}</h1>
+        <p>${e(i.description)}</p>
+        <p><b>${e(catName(db, i.category_id))}</b> / <b>${e(locName(db, i.location_id))}</b> / ${e(i.item_date)} / Reported by: ${e(who)}</p>
+        ${i.kept_at ? `<p>Currently kept at: <b>${e(i.kept_at)}</b></p>` : ''}
+        ${claimHtml}
+        <h2>Matching ${opposite} items</h2>
+        ${matches.length ? matches.map(x => `<a class="row" href="item.html?id=${x.item_id}"><span class="t">${e(x.title)}</span><span>${e(x.item_date)}</span></a>`).join('') : '<p>No matches yet. New matching reports will appear here.</p>'}
+      `;
+
+      const doneBtn = document.getElementById('mark-done-btn');
+      if (doneBtn) {
+        doneBtn.addEventListener('click', async () => {
+          if (!confirm('Mark this item as found/returned and remove it from the open list?')) return;
+          await updateRows('items', `item_id=eq.${id}`, { status: 'Returned' }, r => r.item_id === id);
+          go('items.html', 'Item marked as returned and removed from the open list.');
+        });
+      }
+
+      const form = document.getElementById('claim-form');
+      if (form) {
+        form.addEventListener('submit', async ev => {
+          ev.preventDefault();
+          const lostVal = document.getElementById('lost-sel').value;
+          await insertRow('claims', {
+            item_id: id,
+            lost_item_id: lostVal ? Number(lostVal) : null,
+            claimant_id: u.id,
+            status: 'Pending'
+          });
+          go('claims.html', 'Claim sent. Waiting for the finder to approve.');
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

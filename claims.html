@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Claims - Lostfy</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="frame">
+    <nav></nav>
+    <div id="flash"></div>
+
+    <h1>Claims</h1>
+    <h2>Claims on my found items</h2>
+    <div id="in-list"></div>
+    <h2>My claims</h2>
+    <div id="out-list"></div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const u = need();
+      if (!u) return;
+      const db = await loadDB();
+
+      async function handleAction(claimId, action) {
+        const c = db.claims.find(x => x.claim_id === claimId);
+        const item = c && db.items.find(i => i.item_id === c.item_id);
+        if (!c || !item || item.reported_by !== u.id) return;
+
+        if (action === 'approve' && c.status === 'Pending') {
+          if (item.status !== 'Open') {
+            go('claims.html', 'This item has already been claimed.');
+            return;
+          }
+          await updateRows('items', `item_id=eq.${item.item_id}`, { status: 'Claimed' }, r => r.item_id === item.item_id);
+          await updateRows('claims', `claim_id=eq.${c.claim_id}`, { status: 'Approved' }, r => r.claim_id === c.claim_id);
+          await updateRows('claims', `item_id=eq.${c.item_id}&claim_id=neq.${c.claim_id}&status=eq.Pending`, { status: 'Rejected' }, r => r.item_id === c.item_id && r.claim_id !== c.claim_id && r.status === 'Pending');
+          await insertRow('messages', {
+            claim_id: c.claim_id,
+            sender_id: u.id,
+            message: 'Claim approved! Let us chat here to arrange pickup.'
+          });
+          go('claims.html', 'Claim approved. Chat is now open.');
+        } else if (action === 'reject' && c.status === 'Pending') {
+          await updateRows('claims', `claim_id=eq.${c.claim_id}`, { status: 'Rejected' }, r => r.claim_id === c.claim_id);
+          go('claims.html', 'Claim rejected.');
+        } else if (action === 'returned' && c.status === 'Approved') {
+          await updateRows('items', `item_id=eq.${item.item_id}`, { status: 'Returned' }, r => r.item_id === item.item_id);
+          if (c.lost_item_id) {
+            await updateRows('items', `item_id=eq.${c.lost_item_id}`, { status: 'Returned' }, r => r.item_id === c.lost_item_id);
+          }
+          go('claims.html', 'Item marked as returned.');
+        }
+      }
+
+      const incoming = db.claims
+        .filter(c => db.items.find(i => i.item_id === c.item_id)?.reported_by === u.id)
+        .sort((a, b) => b.claim_id - a.claim_id);
+
+      document.getElementById('in-list').innerHTML = incoming.length ? incoming.map(c => {
+        const item = db.items.find(i => i.item_id === c.item_id);
+        const who = studentById(db, c.claimant_id)?.name || '';
+        let btns = '';
+        if (c.status === 'Pending') {
+          btns = `<button onclick="handleAction(${c.claim_id},'approve')">Approve</button> <button onclick="handleAction(${c.claim_id},'reject')">Reject</button>`;
+        } else if (c.status === 'Approved') {
+          btns = `<a class="btn b" href="chat.html?id=${c.claim_id}">Chat</a>`;
+          if (item?.status === 'Claimed') btns += ` <button onclick="handleAction(${c.claim_id},'returned')">Mark Returned</button>`;
+        }
+        return `<div class="row"><b class="chip ${c.status.toLowerCase()}">${e(c.status)}</b><span class="t">${e(item?.title)}</span><span>Claimed by ${e(who)}</span><span>${btns}</span></div>`;
+      }).join('') : '<p>No incoming claims yet.</p>';
+
+      const outgoing = db.claims
+        .filter(c => c.claimant_id === u.id)
+        .sort((a, b) => b.claim_id - a.claim_id);
+
+      document.getElementById('out-list').innerHTML = outgoing.length ? outgoing.map(c => {
+        const item = db.items.find(i => i.item_id === c.item_id);
+        const chatBtn = c.status === 'Approved' ? `<a class="btn b" href="chat.html?id=${c.claim_id}">Chat</a>` : '';
+        return `<div class="row"><b class="chip ${c.status.toLowerCase()}">${e(c.status)}</b><span class="t">${e(item?.title)}</span><span></span><span>${chatBtn}</span></div>`;
+      }).join('') : '<p>You have not sent any claims yet. <a href="items.html" style="text-decoration:underline">Browse items</a>.</p>';
+
+      window.handleAction = handleAction;
+    })();
+  </script>
+</body>
+</html>

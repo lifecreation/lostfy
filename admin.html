@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Admin - Lostfy</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="frame">
+    <nav></nav>
+    <div id="flash"></div>
+
+    <h1>Admin</h1>
+    <h2>Dashboard</h2>
+    <div id="stats-list"></div>
+    <p style="margin:16px 0">
+      <button id="exp-btn">Expire items older than 30 days</button>
+      <button class="btn r" id="reset-btn" style="margin-left:8px">Reset demo data</button>
+    </p>
+    <h2>All reports</h2>
+    <div id="all-list"></div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const u = need();
+      if (!u) return;
+      if (u.role !== 'admin') { go('index.html'); return; }
+      const db = await loadDB();
+
+      const groups = {};
+      db.items.forEach(i => {
+        const k = `${i.type}|${i.status}`;
+        groups[k] = (groups[k] || 0) + 1;
+      });
+      document.getElementById('stats-list').innerHTML = Object.entries(groups).map(([k, count]) => {
+        const [type, status] = k.split('|');
+        return `<div class="row"><b class="chip ${type.toLowerCase()}">${e(type)}</b><span class="t">${count}</span><span>${e(status)}</span><span></span></div>`;
+      }).join('');
+
+      document.getElementById('all-list').innerHTML = [...db.items].sort((a, b) => b.item_id - a.item_id).map(a => {
+        const who = studentById(db, a.reported_by)?.name || '';
+        return `<div class="row"><b class="chip ${a.type.toLowerCase()}">${e(a.type)}</b><span class="t">${e(a.title)}</span><span>${e(who)} / ${e(a.status)}</span><button onclick="delItem(${a.item_id})">Delete</button></div>`;
+      }).join('');
+
+      document.getElementById('exp-btn').addEventListener('click', async () => {
+        const cutoff = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+        const old = db.items.filter(i => i.status === 'Open' && i.item_date < cutoff);
+        await updateRows('items', `status=eq.Open&item_date=lt.${cutoff}`, { status: 'Expired' }, i => i.status === 'Open' && i.item_date < cutoff);
+        go('admin.html', `${old.length} old items expired.`);
+      });
+
+      document.getElementById('reset-btn').addEventListener('click', () => {
+        if (isSupabaseReady()) {
+          alert('To reset the live Supabase database, re-run supabase_setup.sql in the SQL Editor.');
+          return;
+        }
+        if (!confirm('Reset all changes and restore demo data?')) return;
+        localStorage.removeItem(DB_KEY);
+        go('admin.html', 'Demo data restored.');
+      });
+
+      window.delItem = async id => {
+        if (!confirm('Delete this report?')) return;
+        await deleteById('items', id);
+        go('admin.html', 'Report deleted.');
+      };
+    })();
+  </script>
+</body>
+</html>

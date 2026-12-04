@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Chats - Lostfy</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="frame">
+    <nav></nav>
+    <div id="flash"></div>
+
+    <h1>Chats</h1>
+    <p style="margin:-6px 0 14px;color:var(--muted);font-size:.86rem">Message each other directly when an item is lost or found.</p>
+    <div id="chat-threads"></div>
+
+    <h2>Start a new chat</h2>
+    <div id="start-chat-list"></div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const u = need();
+      if (!u) return;
+      const db = await loadDB();
+
+      const threads = new Map();
+
+      db.messages.forEach(m => {
+        if (m.item_id) {
+          if (m.sender_id !== u.id && m.receiver_id !== u.id) return;
+          const otherId = m.sender_id === u.id ? m.receiver_id : m.sender_id;
+          const key = `item-${m.item_id}-${otherId}`;
+          threads.set(key, {
+            href: `chat.html?item_id=${m.item_id}&with=${otherId}`,
+            item: db.items.find(i => i.item_id === m.item_id),
+            other: studentById(db, otherId),
+            lastMsg: m.message,
+            ts: m.sent_at
+          });
+        } else if (m.claim_id) {
+          const c = db.claims.find(x => x.claim_id === m.claim_id);
+          const item = c && db.items.find(i => i.item_id === c.item_id);
+          if (!c || !item || (item.reported_by !== u.id && c.claimant_id !== u.id)) return;
+          const otherId = item.reported_by === u.id ? c.claimant_id : item.reported_by;
+          threads.set(`claim-${c.claim_id}`, {
+            href: `chat.html?id=${c.claim_id}`,
+            item,
+            other: studentById(db, otherId),
+            lastMsg: m.message,
+            ts: m.sent_at
+          });
+        }
+      });
+
+      const list = Array.from(threads.values()).reverse();
+      document.getElementById('chat-threads').innerHTML = list.length
+        ? list.map(t => `
+            <a class="row" href="${t.href}">
+              <b class="chip ${t.item ? t.item.type.toLowerCase() : ''}">${e(t.item?.type || 'Chat')}</b>
+              <span class="t">${e(t.other?.name || 'User')} &middot; ${e(t.item?.title || '')}</span>
+              <span>${e(t.lastMsg)}</span>
+              <span>Open &rarr;</span>
+            </a>
+          `).join('')
+        : '<p style="color:var(--muted)">No chats yet. Pick any item below to start a conversation.</p>';
+
+      const openOthers = db.items
+        .filter(i => i.status === 'Open' && i.reported_by !== u.id)
+        .sort((a, b) => b.item_id - a.item_id);
+
+      document.getElementById('start-chat-list').innerHTML = openOthers.length
+        ? openOthers.map(i => {
+            const who = studentById(db, i.reported_by)?.name || 'Student';
+            return `
+              <a class="row" href="chat.html?item_id=${i.item_id}&with=${i.reported_by}">
+                <b class="chip ${i.type.toLowerCase()}">${e(i.type)}</b>
+                <span class="t">${e(i.title)}</span>
+                <span>Chat with ${e(who)}</span>
+                <span>Message &rarr;</span>
+              </a>
+            `;
+          }).join('')
+        : '<p style="color:var(--muted)">No other open items available.</p>';
+    })();
+  </script>
+</body>
+</html>

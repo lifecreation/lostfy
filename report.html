@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Report - Lostfy</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="frame">
+    <nav></nav>
+    <div id="flash"></div>
+
+    <h1>Submit Report</h1>
+    <p class="err" id="err"></p>
+    <form class="form" id="report-form">
+      <label>Report Type
+        <select id="r-type">
+          <option value="Lost">I lost an item</option>
+          <option value="Found">I found an item</option>
+        </select>
+      </label>
+      <label>Item Name<input id="r-title" required placeholder="e.g. Black phone"></label>
+      <label>Description (color, brand, marks)<textarea id="r-desc" rows="3" placeholder="Any identifying details"></textarea></label>
+      <label>Category<select id="r-cat"></select></label>
+      <label>Location<select id="r-loc"></select></label>
+      <label>Date<input type="date" id="r-date" required></label>
+      <label>If found, where is it kept?<input id="r-kept" placeholder="e.g. Security Office"></label>
+      <button id="rep-btn">Submit Report</button>
+    </form>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const u = need();
+      if (!u) return;
+      const errEl = document.getElementById('err');
+      try {
+        const db = await loadDB();
+        const catSel = document.getElementById('r-cat');
+        const locSel = document.getElementById('r-loc');
+        db.categories.forEach(c => catSel.innerHTML += `<option value="${c.category_id}">${e(c.name)}</option>`);
+        db.locations.forEach(l => locSel.innerHTML += `<option value="${l.location_id}">${e(l.name)}</option>`);
+
+        const t = param('type');
+        if (t === 'Lost' || t === 'Found') document.getElementById('r-type').value = t;
+        document.getElementById('r-date').value = new Date().toISOString().slice(0, 10);
+
+        document.getElementById('report-form').addEventListener('submit', async ev => {
+          ev.preventDefault();
+          errEl.textContent = '';
+          const btn = document.getElementById('rep-btn');
+          btn.disabled = true;
+          btn.textContent = 'Submitting...';
+          try {
+            if (!catSel.value || !locSel.value) {
+              throw new Error('Categories or Locations missing in database. Please run supabase_setup.sql.');
+            }
+            let reporterId = u.id;
+            const fresh = await loadDB();
+            if (!fresh.students.some(s => s.student_id === reporterId)) {
+              const found = fresh.students.find(s => u.email && s.email.toLowerCase() === u.email.toLowerCase());
+              if (found) {
+                reporterId = found.student_id;
+              } else {
+                const createdStu = await insertRow('students', {
+                  name: u.name || 'Student',
+                  roll_no: `STU-${Date.now().toString().slice(-5)}`,
+                  email: u.email || `user${Date.now()}@example.com`,
+                  phone: null,
+                  password: 'firebase_auth',
+                  role: u.role || 'student'
+                });
+                reporterId = createdStu.student_id;
+              }
+              localStorage.setItem(USER_KEY, JSON.stringify({ ...u, id: reporterId }));
+            }
+
+            const created = await insertRow('items', {
+              type: document.getElementById('r-type').value,
+              title: document.getElementById('r-title').value.trim(),
+              description: document.getElementById('r-desc').value.trim(),
+              category_id: Number(catSel.value),
+              location_id: Number(locSel.value),
+              reported_by: reporterId,
+              item_date: document.getElementById('r-date').value,
+              kept_at: document.getElementById('r-kept').value.trim() || null,
+              status: 'Open'
+            });
+            go(`item.html?id=${created.item_id}`, 'Report submitted. Check matching items below.');
+          } catch (err) {
+            errEl.textContent = err.message;
+          } finally {
+            btn.disabled = false;
+            btn.textContent = 'Submit Report';
+          }
+        });
+      } catch (err) {
+        errEl.textContent = err.message;
+      }
+    })();
+  </script>
+</body>
+</html>

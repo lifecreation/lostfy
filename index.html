@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Lostfy</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="frame">
+    <nav></nav>
+    <div id="flash"></div>
+
+    <section class="hero-card">
+      <div>
+        <h1>Campus<br>Lost &amp; Found</h1>
+        <p id="lead-counts">Loading items...</p>
+      </div>
+      <div class="avatar-stack" id="rep-stack"></div>
+      <svg class="hero-art" viewBox="0 0 140 140">
+        <rect x="62" y="10" width="44" height="58" rx="20" transform="rotate(24 84 39)" fill="#ff9f1c"/>
+        <circle cx="88" cy="36" r="10" fill="#b3a0ff"/>
+        <rect x="34" y="28" width="42" height="56" rx="20" transform="rotate(-14 55 56)" fill="#3b4958"/>
+        <circle cx="54" cy="54" r="10" fill="#b3a0ff"/>
+        <rect x="74" y="56" width="42" height="44" rx="14" fill="#d8cedb"/>
+        <rect x="64" y="88" width="42" height="42" rx="14" fill="#90858a"/>
+        <circle cx="38" cy="96" r="16" fill="none" stroke="#ffe600" stroke-width="10"/>
+      </svg>
+    </section>
+
+    <h2>Recent items</h2>
+    <div class="bento-grid" id="bento-grid"></div>
+
+    <div style="margin-top:16px" id="more-list"></div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const db = await loadDB();
+      const openItems = db.items.filter(i => i.status === 'Open').sort((a, b) => b.item_id - a.item_id);
+      const lostN = openItems.filter(i => i.type === 'Lost').length;
+      const foundN = openItems.filter(i => i.type === 'Found').length;
+      document.getElementById('lead-counts').textContent = `${lostN} lost · ${foundN} found items open now`;
+
+      const colors = ['#ec4899','#f59e0b','#10b981','#3b82f6'];
+      document.getElementById('rep-stack').innerHTML =
+        db.students.slice(0, 3).map((s, k) => `<span style="background:${colors[k]}">${e(s.name[0])}</span>`).join('') +
+        `<span class="more">+${openItems.length}</span>`;
+
+      const firstLost = openItems.find(i => i.type === 'Lost') || openItems[0];
+      const firstFound = openItems.find(i => i.type === 'Found') || openItems[1];
+      const lostOwner = firstLost ? (studentById(db, firstLost.reported_by)?.name || 'Student') : '';
+
+      document.getElementById('bento-grid').innerHTML = `
+        ${firstLost ? `
+        <a class="bento-left" href="item.html?id=${firstLost.item_id}">
+          <div>
+            <span class="pill-tag">Lost</span>
+            <div class="bento-title">${e(firstLost.title)}</div>
+            <div class="bento-meta">
+              ${e(firstLost.item_date)}<br>
+              ${e(catName(db, firstLost.category_id))}<br>
+              ${e(locName(db, firstLost.location_id))}
+            </div>
+          </div>
+          <div class="bento-foot">
+            <span class="mini-av">${e(lostOwner[0] || 'S')}</span>
+            <div><small>Reported by</small><b>${e(lostOwner)}</b></div>
+          </div>
+        </a>` : ''}
+        <div class="bento-right">
+          ${firstFound ? `
+          <a class="bento-sky" href="item.html?id=${firstFound.item_id}">
+            <div>
+              <span class="pill-tag">Found</span>
+              <div class="bento-title">${e(firstFound.title)}</div>
+              <div class="bento-meta">
+                ${e(firstFound.item_date)}<br>
+                ${e(locName(db, firstFound.location_id))}${firstFound.kept_at ? `<br>${e(firstFound.kept_at)}` : ''}
+              </div>
+            </div>
+          </a>` : ''}
+          <div class="bento-pink">
+            <a class="pink-btn" href="report.html?type=Lost" title="Report Lost">
+              <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+            </a>
+            <a class="pink-btn" href="report.html?type=Found" title="Report Found">
+              <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+            </a>
+            <a class="pink-btn" href="chats.html" title="Chats">
+              <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            </a>
+          </div>
+        </div>
+      `;
+
+      const rest = openItems.filter(i => i !== firstLost && i !== firstFound).slice(0, 3);
+      document.getElementById('more-list').innerHTML = rest.map(i => itemRowHtml(db, i)).join('');
+    })();
+  </script>
+</body>
+</html>

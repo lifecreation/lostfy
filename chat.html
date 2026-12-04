@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Chat - Lostfy</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="frame">
+    <nav></nav>
+    <div id="flash"></div>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+      <h1 id="chat-title" style="margin:0">Chat</h1>
+      <a class="btn sm w" href="chats.html">&larr; All chats</a>
+    </div>
+    <p id="chat-with" style="margin:6px 0 12px;color:var(--muted);font-size:.86rem"></p>
+    <div class="msgs" id="box"></div>
+    <form class="form" id="chat-form">
+      <input id="msg-input" placeholder="Type a message..." autocomplete="off" required>
+      <button>Send</button>
+    </form>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const u = need();
+      if (!u) return;
+      const db = await loadDB();
+      const claimId = Number(param('id'));
+      const itemId = Number(param('item_id'));
+      const withId = Number(param('with'));
+
+      let item = null;
+      let other = null;
+      let mode = '';
+
+      if (claimId) {
+        const c = db.claims.find(x => x.claim_id === claimId);
+        item = c && db.items.find(i => i.item_id === c.item_id);
+        if (!c || !item || c.status !== 'Approved' || (u.id !== item.reported_by && u.id !== c.claimant_id)) {
+          go('chats.html');
+          return;
+        }
+        other = studentById(db, u.id === c.claimant_id ? item.reported_by : c.claimant_id);
+        mode = 'claim';
+      } else if (itemId && withId) {
+        item = db.items.find(i => i.item_id === itemId);
+        other = studentById(db, withId);
+        if (!item || !other || withId === u.id) {
+          go('chats.html');
+          return;
+        }
+        mode = 'direct';
+      } else {
+        go('chats.html');
+        return;
+      }
+
+      document.getElementById('chat-title').textContent = item.title;
+      document.getElementById('chat-with').innerHTML = `Chatting with ${e(other.name)}.${other.phone ? ` Phone: <b>${e(other.phone)}</b>` : ''}`;
+
+      async function renderMsgs() {
+        const fresh = await loadDB();
+        const msgs = fresh.messages.filter(m =>
+          mode === 'claim'
+            ? m.claim_id === claimId
+            : m.item_id === itemId && ((m.sender_id === u.id && m.receiver_id === withId) || (m.sender_id === withId && m.receiver_id === u.id))
+        );
+        document.getElementById('box').innerHTML = msgs.length
+          ? msgs.map(m => {
+              const sender = studentById(fresh, m.sender_id)?.name || '';
+              const dt = new Date(m.sent_at);
+              const ts = isNaN(dt) ? '' : dt.toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+              return `<p class="msg ${m.sender_id === u.id ? 'me' : ''}"><small>${e(sender)}${ts ? `, ${e(ts)}` : ''}</small>${e(m.message)}</p>`;
+            }).join('')
+          : '<p style="color:var(--muted);text-align:center;margin:24px 0">Send a message to start the conversation.</p>';
+        const box = document.getElementById('box');
+        box.scrollTop = box.scrollHeight;
+      }
+
+      document.getElementById('chat-form').addEventListener('submit', async ev => {
+        ev.preventDefault();
+        const inp = document.getElementById('msg-input');
+        const txt = inp.value.trim();
+        if (!txt) return;
+        const payload = mode === 'claim'
+          ? { claim_id: claimId, sender_id: u.id, message: txt, sent_at: new Date().toISOString() }
+          : { item_id: itemId, sender_id: u.id, receiver_id: withId, message: txt, sent_at: new Date().toISOString() };
+        await insertRow('messages', payload);
+        inp.value = '';
+        await renderMsgs();
+      });
+
+      await renderMsgs();
+      setInterval(renderMsgs, 4000);
+    })();
+  </script>
+</body>
+</html>

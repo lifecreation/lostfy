@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Items - Lostfy</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="frame">
+    <nav></nav>
+    <div id="flash"></div>
+
+    <h1>Items</h1>
+    <form class="filter" id="filter-form">
+      <input id="f-s" placeholder="Search by item name">
+      <select id="f-type">
+        <option value="">Lost + Found</option>
+        <option value="Lost">Lost</option>
+        <option value="Found">Found</option>
+      </select>
+      <select id="f-cat"><option value="">All categories</option></select>
+      <select id="f-loc"><option value="">All locations</option></select>
+      <button type="submit">Search</button>
+    </form>
+    <div id="items-list"></div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const db = await loadDB();
+      const catSel = document.getElementById('f-cat');
+      const locSel = document.getElementById('f-loc');
+      db.categories.forEach(c => catSel.innerHTML += `<option value="${c.category_id}">${e(c.name)}</option>`);
+      db.locations.forEach(l => locSel.innerHTML += `<option value="${l.location_id}">${e(l.name)}</option>`);
+
+      document.getElementById('f-s').value = param('s');
+      document.getElementById('f-type').value = param('type');
+      catSel.value = param('category_id');
+      locSel.value = param('location_id');
+
+      function renderItems() {
+        const s = document.getElementById('f-s').value.trim().toLowerCase();
+        const type = document.getElementById('f-type').value;
+        const cat = document.getElementById('f-cat').value;
+        const loc = document.getElementById('f-loc').value;
+
+        const list = db.items.filter(i =>
+          i.status === 'Open' &&
+          (!type || i.type === type) &&
+          (!cat || i.category_id === Number(cat)) &&
+          (!loc || i.location_id === Number(loc)) &&
+          (!s || i.title.toLowerCase().includes(s))
+        ).sort((a, b) => b.item_id - a.item_id);
+
+        document.getElementById('items-list').innerHTML = list.length
+          ? list.map(i => itemRowHtml(db, i)).join('')
+          : '<p>No items found. Try changing filters or <a href="report.html" style="text-decoration:underline">submit a report</a>.</p>';
+      }
+
+      document.getElementById('filter-form').addEventListener('submit', ev => {
+        ev.preventDefault();
+        renderItems();
+      });
+      renderItems();
+    })();
+  </script>
+</body>
+</html>
