@@ -8,13 +8,13 @@
 
 ```mermaid
 flowchart LR
-    U["Student / Admin Browser"] --> UI["Lostfy Frontend (HTML + Claymorphism CSS + app.js)"]
+    U["Student / Admin Browser"] --> UI["Lostfy Claymorphism UI (HTML + CSS + app.js)"]
     UI -->|"Google Sign-In & Email/Password Auth"| FA["Firebase Authentication"]
     UI -->|"REST API (Items, Claims, Chats, Students)"| SB["Supabase PostgreSQL"]
     SB --> T1["students"]
     SB --> T2["categories & locations"]
-    SB --> T3["items"]
-    SB --> T4["claims"]
+    SB --> T3["items (with image_url)"]
+    SB --> T4["claims (with proof_note)"]
     SB --> T5["messages"]
 ```
 
@@ -57,6 +57,7 @@ erDiagram
         varchar type
         varchar title
         text description
+        text image_url
         int category_id FK
         int location_id FK
         int reported_by FK
@@ -69,6 +70,7 @@ erDiagram
         int item_id FK
         int lost_item_id FK
         int claimant_id FK
+        text proof_note
         varchar status
     }
     messages {
@@ -96,49 +98,53 @@ sequenceDiagram
 
     Finder->>Auth: Sign Up / Login (Google or Email)
     Auth-->>App: Verified User
-    Finder->>App: Submit Found Item Report
+    Finder->>App: Submit Found Report + Photo
     App->>DB: INSERT INTO items (status = Open)
 
-    Owner->>App: Search / Browse Open Items
-    App->>DB: SELECT matching Lost & Found items
-    Owner->>App: Direct Chat or Submit Claim
-    App->>DB: INSERT INTO messages / claims
+    Owner->>App: Search Items & View % Match Suggestions
+    App->>DB: SELECT open items & matches
+    Owner->>App: Submit Private Claim + Proof Note
+    App->>DB: INSERT INTO claims (status = Pending)
 
-    Finder->>App: Approve Claim or Mark Returned
-    App->>DB: UPDATE items SET status = Returned
+    Finder->>App: Review Proof & Approve Claim
+    App->>DB: UPDATE claims & items (status = Claimed)
+    Owner->>App: Private Chat & Collect Item
+    Finder->>App: Mark Returned (Removed from Open List)
 ```
 
 ---
 
-## 4. Project Structure
+## 4. Key Features
+
+- **Unique Registration ID Auth**: One account per Registration ID (`roll_no` `UNIQUE` constraint + case-insensitive duplicate check) via Firebase **Google Sign-In** and **Email/Password + Email Verification**.
+- **Lost & Found Reporting**: Report items with title validation (alphanumeric, no numbers-only), 500-char description, **Categories** (`Electronics`, `Stationery`, `Personal Belonging`, `Others`), **LPU Campus Blocks** + custom typed locations, date, and **Photo Upload / Live Camera Capture** (required for Found items, optional for Lost items).
+- **Privacy Protection**: Public Found item pages mask reporter identity and hide sensitive identifying details and pickup location (`You can collect it at`) until a claim is **Approved**.
+- **Smart Match Suggestions**: Weighted scoring (`findSmartMatches`) compares category, location, keywords, and date proximity to show `% Match` suggestions.
+- **Controlled Claim & Chat Workflow**: Claimants submit a private verification `proof_note`; finders/admins approve or reject before unlocking WhatsApp-style bottom-anchored chat and pickup details.
+- **Admin Moderation & Status Tracking**: View status counts, moderate pending claims, update item statuses (`Open`, `Claimed`, `Returned`, `Expired`), expire items older than 30 days, and delete reports.
+- **Fast Loading**: Single cached `loadDB()` call per page load and Claymorphism shimmer skeleton loaders.
+
+---
+
+## 5. Project Structure
 
 | File | Purpose |
 | :--- | :--- |
 | `index.html` | Home dashboard with open counts, pastel bento cards, and recent items |
 | `items.html` | Search and filter open Lost/Found items by category and location |
-| `item.html` | Item details, matching items, direct chat, claim form, and Mark Returned |
-| `report.html` | Submit a new Lost or Found item report |
-| `claims.html` | Manage incoming claims (Approve / Reject / Mark Returned) and outgoing claims |
-| `chats.html` | Dedicated Chats inbox to view conversations or message any reporter |
-| `chat.html` | Real-time chat thread for direct item chats and approved claims |
-| `admin.html` | Admin dashboard with stats, 30-day item expiry, and report deletion |
+| `item.html` | Item details, privacy controls, `% Match` suggestions, private claim, and Mark Returned |
+| `report.html` | Submit Lost/Found reports with photo upload, live camera, and custom location |
+| `claims.html` | Manage incoming claims (with proof review) and outgoing claims |
+| `chats.html` | Dedicated Chats inbox |
+| `chat.html` | WhatsApp-style bottom-anchored private chat |
+| `admin.html` | Admin dashboard, status tracking, pending claims moderation, and 30-day expiry |
 | `login.html` / `register.html` | Firebase Google Sign-In and Email/Password authentication |
-| `app.js` | Shared app shell, navigation, Firebase Auth helpers, and Supabase REST API |
-| `style.css` | Mobile-first Claymorphism theme and responsive layout |
+| `app.js` | Shared app shell, Firebase Auth helpers, smart matching, image compression, and Supabase REST API |
+| `style.css` | Mobile-first Claymorphism theme, WhatsApp-style chat bar, and shimmer skeletons |
 | `favicon.svg` | Custom Lostfy app icon |
-| `supabase_setup.sql` | PostgreSQL schema, `open_items_view`, indexes, and default categories/locations |
+| `supabase_setup.sql` | PostgreSQL schema, `open_items_view`, indexes, and default categories/LPU locations |
 | `lostfound.sql` | Full MySQL DBMS script (DDL, DML, Views, JOINs, Transactions, Locking, DCL, Backup) |
-
----
-
-## 5. SQL & DBMS Features Covered
-
-- **DDL**: `CREATE TABLE`, `PRIMARY KEY`, `FOREIGN KEY` (`ON DELETE CASCADE`, `ON DELETE SET NULL`), `UNIQUE`, `NOT NULL`, `DEFAULT`, `CHECK` / `ENUM`, `ALTER TABLE ... ADD INDEX`.
-- **DML**: `INSERT`, `UPDATE`, `DELETE`.
-- **Views**: `open_items_view` joining `items`, `categories`, `locations`, and `students`.
-- **Queries**: `INNER JOIN`, `SELF JOIN` (matching Lost & Found items), `LEFT JOIN`, `RIGHT JOIN`, `UNION` (Full Join), `GROUP BY`, `HAVING`, `COUNT()`, `UPPER()`, `DATEDIFF()`, `NOW()`, `CONCAT()`.
-- **Transactions & Concurrency**: `START TRANSACTION`, `COMMIT`, `ROLLBACK`, `SELECT ... FOR UPDATE`.
-- **DCL & Backup**: `CREATE USER`, `GRANT`, `REVOKE`, `mysqldump` / `mysql` restore commands (in `lostfound.sql`).
+| `PRD.md` | Product Requirements Document with architecture, state, ER, and sequence diagrams |
 
 ---
 
@@ -154,4 +160,4 @@ sequenceDiagram
 3. **Configuration**:
    - Update `FIREBASE_CONFIG` and `SUPABASE_URL` / `SUPABASE_ANON_KEY` in `app.js`.
 4. **Deploy / Run**:
-   - Open `index.html` via a local web server or deploy the folder to **Cloudflare Workers**, **GitHub Pages**, or **Firebase Hosting**.
+   - Deploy the folder to **Cloudflare Workers**, **GitHub Pages**, or **Firebase Hosting**.
