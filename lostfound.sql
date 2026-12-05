@@ -83,10 +83,28 @@ ALTER TABLE items ADD INDEX idx_match (category_id, location_id, status);
 -- =====================================================
 
 INSERT INTO categories (name) VALUES
-('Phone'), ('ID Card'), ('Bottle'), ('Books'), ('Bag'), ('Wallet'), ('Keys'), ('Other');
+('Electronics'), ('Stationery'), ('Personal Belonging'), ('Others');
 
 INSERT INTO locations (name) VALUES
-('Library'), ('Canteen'), ('Block A'), ('Block B'), ('Ground'), ('Hostel'), ('Parking');
+('Block 1 - 10'),
+('Block 13 - 15'),
+('Block 25 - 29'),
+('Block 30 (Admin Block)'),
+('Block 32'),
+('Block 33'),
+('Block 34 (CSE Block)'),
+('Block 36 - 38'),
+('Block 55 - 58'),
+('Central Library'),
+('Uni Mall'),
+('Shanti Devi Mittal Auditorium'),
+('Unipolis'),
+('Uni Hospital'),
+('Food Factory / Canteen'),
+('Boys Hostel (BH-1 to BH-8)'),
+('Girls Hostel (GH-1 to GH-6)'),
+('Main Gate / Parking'),
+('Sports Complex / Ground');
 
 INSERT INTO students (name, roll_no, email, phone, password, role) VALUES
 ('Rahul Sharma', 'BCA001', 'rahul@example.com', '9000000001', 'dummy_hash_1', 'student'),

@@ -10,20 +10,21 @@
 </head>
 <body>
   <div class="frame">
-    <nav></nav>
     <div id="flash"></div>
 
     <h1>Chats</h1>
     <p style="margin:-6px 0 14px;color:var(--muted);font-size:.86rem">Message each other directly when an item is lost or found.</p>
-    <div id="chat-threads"></div>
+    <div id="chat-threads">
+      <div class="skel-row"><div class="skel skel-line"></div><div class="skel skel-line sm"></div></div>
+    </div>
 
     <h2>Start a new chat</h2>
-    <div id="start-chat-list"></div>
+    <div id="start-chat-list">
+      <div class="skel-row"><div class="skel skel-line"></div><div class="skel skel-line sm"></div></div>
+      <div class="skel-row"><div class="skel skel-line"></div><div class="skel skel-line sm"></div></div>
+    </div>
   </div>
 
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="app.js"></script>
   <script>
     (async () => {
@@ -73,7 +74,7 @@
         : '<p style="color:var(--muted)">No chats yet. Pick any item below to start a conversation.</p>';
 
       const openOthers = db.items
-        .filter(i => i.status === 'Open' && i.reported_by !== u.id)
+        .filter(i => i.status === 'Open' && i.type === 'Lost' && i.reported_by !== u.id)
         .sort((a, b) => b.item_id - a.item_id);
 
       document.getElementById('start-chat-list').innerHTML = openOthers.length
@@ -83,12 +84,12 @@
               <a class="row" href="chat.html?item_id=${i.item_id}&with=${i.reported_by}">
                 <b class="chip ${i.type.toLowerCase()}">${e(i.type)}</b>
                 <span class="t">${e(i.title)}</span>
-                <span>Chat with ${e(who)}</span>
-                <span>Message &rarr;</span>
+                <span>Message ${e(who)}</span>
+                <span>Chat &rarr;</span>
               </a>
             `;
           }).join('')
-        : '<p style="color:var(--muted)">No other open items available.</p>';
+        : '<p style="color:var(--muted)">To chat about a Found item, submit a private claim on its item page first.</p>';
     })();
   </script>
 </body>

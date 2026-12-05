@@ -10,14 +10,13 @@
 </head>
 <body>
   <div class="frame">
-    <nav></nav>
     <div id="flash"></div>
-    <div id="content"></div>
+    <div id="content">
+      <div class="skel-row" style="min-height:140px"><div class="skel skel-line" style="height:22px;width:60%"></div><div class="skel skel-line"></div><div class="skel skel-line sm"></div></div>
+      <div class="skel-row"><div class="skel skel-line"></div><div class="skel skel-line sm"></div></div>
+    </div>
   </div>
 
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="app.js"></script>
   <script>
     (async () => {
@@ -28,44 +27,58 @@
       if (!i) { go('items.html'); return; }
 
       document.title = `${i.title} - Lostfy`;
-      const who = studentById(db, i.reported_by)?.name || '';
-      const opposite = i.type === 'Lost' ? 'Found' : 'Lost';
-      const matches = db.items.filter(x =>
-        x.type === opposite &&
-        x.category_id === i.category_id &&
-        x.location_id === i.location_id &&
-        x.status === 'Open' &&
-        x.item_id !== id
-      );
+      const reporter = studentById(db, i.reported_by);
+      const isOwnerOrAdmin = u && (u.id === i.reported_by || u.role === 'admin');
+      const approvedClaim = u && db.claims.find(c => c.item_id === id && c.claimant_id === u.id && c.status === 'Approved');
+      const canSeePrivate = isOwnerOrAdmin || Boolean(approvedClaim) || i.type === 'Lost';
+      const displayReporter = canSeePrivate ? (reporter?.name || 'Student') : maskName(reporter?.name);
 
-      let claimHtml = '';
+      const opposite = i.type === 'Lost' ? 'Found' : 'Lost';
+      const matches = findSmartMatches(db, i);
+
+      let actionHtml = '';
       if (u && i.reported_by === u.id && i.status === 'Open') {
-        claimHtml += `<p><button class="btn r" id="mark-done-btn" style="width:100%">Item Found / Returned (Remove from list)</button></p>`;
+        actionHtml += `<p><button class="btn r" id="mark-done-btn" style="width:100%">Item Found / Returned (Remove from list)</button></p>`;
       } else if (u && i.reported_by !== u.id) {
-        claimHtml += `<p><a class="btn b" style="width:100%" href="chat.html?item_id=${id}&with=${i.reported_by}">Chat with ${e(who)}</a></p>`;
-      }
-      if (i.type === 'Found' && i.status === 'Open') {
-        if (u && i.reported_by !== u.id) {
-          const mine = db.items.filter(x => x.type === 'Lost' && x.reported_by === u.id && x.status === 'Open');
-          const opts = mine.map(x => `<option value="${x.item_id}">${e(x.title)}</option>`).join('');
-          claimHtml += `<form class="form" id="claim-form"><label>This is mine. Link my Lost report:<select id="lost-sel"><option value="">No lost report</option>${opts}</select></label><button>Send Claim</button></form>`;
-        } else if (!u) {
-          claimHtml = `<p><a class="btn b" href="login.html">Login to chat or claim</a></p>`;
+        if (i.type === 'Lost' || approvedClaim) {
+          actionHtml += `<p><a class="btn b" style="width:100%" href="${approvedClaim ? `chat.html?id=${approvedClaim.claim_id}` : `chat.html?item_id=${id}&with=${i.reported_by}`}">Private Chat with ${e(displayReporter)}</a></p>`;
+        }
+        if (i.type === 'Found' && i.status === 'Open' && !approvedClaim) {
+          const existingPending = db.claims.find(c => c.item_id === id && c.claimant_id === u.id && c.status === 'Pending');
+          if (existingPending) {
+            actionHtml += `<p class="note">Your private claim is Pending review by the finder/admin.</p>`;
+          } else {
+            const mine = db.items.filter(x => x.type === 'Lost' && x.reported_by === u.id && x.status === 'Open');
+            const opts = mine.map(x => `<option value="${x.item_id}">${e(x.title)}</option>`).join('');
+            actionHtml += `
+              <form class="form" id="claim-form">
+                <label>Verify ownership (private to finder/admin)<textarea id="proof-note" rows="2" required placeholder="Describe hidden marks, wallpaper, or contents to prove ownership"></textarea></label>
+                <label>Link your Lost report (optional)<select id="lost-sel"><option value="">No lost report</option>${opts}</select></label>
+                <button id="claim-btn">Submit Private Claim</button>
+              </form>`;
+          }
         }
       } else if (!u) {
-        claimHtml = `<p><a class="btn b" href="login.html">Login to chat</a></p>`;
+        actionHtml = `<p><a class="btn b" style="width:100%" href="login.html">Login to submit a private claim or chat</a></p>`;
       }
 
       document.getElementById('content').innerHTML = `
         <span class="chip ${i.type.toLowerCase()}">${e(i.type)}</span>
         <span class="chip ${i.status.toLowerCase()}">${e(i.status)}</span>
         <h1>${e(i.title)}</h1>
-        <p>${e(i.description)}</p>
-        <p><b>${e(catName(db, i.category_id))}</b> / <b>${e(locName(db, i.location_id))}</b> / ${e(i.item_date)} / Reported by: ${e(who)}</p>
-        ${i.kept_at ? `<p>Currently kept at: <b>${e(i.kept_at)}</b></p>` : ''}
-        ${claimHtml}
-        <h2>Matching ${opposite} items</h2>
-        ${matches.length ? matches.map(x => `<a class="row" href="item.html?id=${x.item_id}"><span class="t">${e(x.title)}</span><span>${e(x.item_date)}</span></a>`).join('') : '<p>No matches yet. New matching reports will appear here.</p>'}
+        ${i.image_url ? `<img src="${e(i.image_url)}" alt="${e(i.title)}" style="width:100%;max-height:220px;object-fit:cover;border-radius:18px;margin-bottom:12px">` : ''}
+        ${canSeePrivate
+          ? `<p>${e(i.description || 'No extra description.')}</p>`
+          : `<p class="note">Sensitive identifying details and pickup location are hidden to protect claimant privacy. Submit a private claim below to verify ownership.</p>`
+        }
+        <p><b>${e(catName(db, i.category_id))}</b> &middot; <b>${e(locName(db, i.location_id))}</b> &middot; ${e(i.item_date)} &middot; Reported by: <b>${e(displayReporter)}</b></p>
+        ${i.kept_at && canSeePrivate ? `<p>Pickup / kept at: <b>${e(i.kept_at)}</b></p>` : ''}
+        ${actionHtml}
+        <h2>Possible ${opposite} Matches</h2>
+        ${matches.length
+          ? matches.map(m => `<a class="row" href="item.html?id=${m.item.item_id}"><b class="chip found">${m.score}% Match</b><span class="t">${e(m.item.title)}</span><span>${e(catName(db, m.item.category_id))} / ${e(locName(db, m.item.location_id))}</span><span>${e(m.item.item_date)}</span></a>`).join('')
+          : '<p style="color:var(--muted)">No close matches yet. New matching reports will appear here automatically.</p>'
+        }
       `;
 
       const doneBtn = document.getElementById('mark-done-btn');
@@ -81,14 +94,19 @@
       if (form) {
         form.addEventListener('submit', async ev => {
           ev.preventDefault();
+          const btn = document.getElementById('claim-btn');
+          btn.disabled = true;
+          btn.textContent = 'Submitting...';
           const lostVal = document.getElementById('lost-sel').value;
+          const proofNote = document.getElementById('proof-note').value.trim();
           await insertRow('claims', {
             item_id: id,
             lost_item_id: lostVal ? Number(lostVal) : null,
             claimant_id: u.id,
+            proof_note: proofNote,
             status: 'Pending'
           });
-          go('claims.html', 'Claim sent. Waiting for the finder to approve.');
+          go('claims.html', 'Private claim submitted. Waiting for finder/admin verification.');
         });
       }
     })();

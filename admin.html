@@ -10,23 +10,29 @@
 </head>
 <body>
   <div class="frame">
-    <nav></nav>
     <div id="flash"></div>
 
-    <h1>Admin</h1>
-    <h2>Dashboard</h2>
-    <div id="stats-list"></div>
-    <p style="margin:16px 0">
-      <button id="exp-btn">Expire items older than 30 days</button>
-      <button class="btn r" id="reset-btn" style="margin-left:8px">Reset demo data</button>
+    <h1>Admin Moderation</h1>
+    <h2>Status Tracking</h2>
+    <div id="stats-list">
+      <div class="skel-row"><div class="skel skel-line"></div><div class="skel skel-line sm"></div></div>
+    </div>
+    <p style="margin:14px 0;display:flex;gap:8px;flex-wrap:wrap">
+      <button id="exp-btn">Expire items &gt; 30 days</button>
     </p>
-    <h2>All reports</h2>
-    <div id="all-list"></div>
+
+    <h2>Pending Claims Moderation</h2>
+    <div id="claims-mod-list">
+      <div class="skel-row"><div class="skel skel-line"></div><div class="skel skel-line sm"></div></div>
+    </div>
+
+    <h2>All Reports</h2>
+    <div id="all-list">
+      <div class="skel-row"><div class="skel skel-line"></div><div class="skel skel-line sm"></div></div>
+      <div class="skel-row"><div class="skel skel-line"></div><div class="skel skel-line sm"></div></div>
+    </div>
   </div>
 
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="app.js"></script>
   <script>
     (async () => {
@@ -45,26 +51,52 @@
         return `<div class="row"><b class="chip ${type.toLowerCase()}">${e(type)}</b><span class="t">${count}</span><span>${e(status)}</span><span></span></div>`;
       }).join('');
 
+      const pendingClaims = db.claims.filter(c => c.status === 'Pending');
+      document.getElementById('claims-mod-list').innerHTML = pendingClaims.length ? pendingClaims.map(c => {
+        const item = db.items.find(i => i.item_id === c.item_id);
+        const who = studentById(db, c.claimant_id)?.name || 'User';
+        return `<div class="row">
+          <b class="chip pending">Pending</b>
+          <span class="t">${e(item?.title || 'Item')}</span>
+          <span>${e(who)}${c.proof_note ? ` &middot; "${e(c.proof_note)}"` : ''}</span>
+          <span><button onclick="modClaim(${c.claim_id},'Approved')">Approve</button> <button class="r" onclick="modClaim(${c.claim_id},'Rejected')">Reject</button></span>
+        </div>`;
+      }).join('') : '<p style="color:var(--muted)">No pending claims to review.</p>';
+
+      const statuses = ['Open', 'Claimed', 'Returned', 'Expired'];
       document.getElementById('all-list').innerHTML = [...db.items].sort((a, b) => b.item_id - a.item_id).map(a => {
         const who = studentById(db, a.reported_by)?.name || '';
-        return `<div class="row"><b class="chip ${a.type.toLowerCase()}">${e(a.type)}</b><span class="t">${e(a.title)}</span><span>${e(who)} / ${e(a.status)}</span><button onclick="delItem(${a.item_id})">Delete</button></div>`;
+        const opts = statuses.map(st => `<option value="${st}" ${a.status === st ? 'selected' : ''}>${st}</option>`).join('');
+        return `<div class="row">
+          <b class="chip ${a.type.toLowerCase()}">${e(a.type)}</b>
+          <span class="t"><a href="item.html?id=${a.item_id}">${e(a.title)}</a></span>
+          <span>${e(who)}</span>
+          <span style="display:flex;gap:6px;align-items:center">
+            <select style="padding:5px 8px;font-size:.76rem;width:auto" onchange="setStatus(${a.item_id},this.value)">${opts}</select>
+            <button class="sm r" onclick="delItem(${a.item_id})">Delete</button>
+          </span>
+        </div>`;
       }).join('');
+
+      window.setStatus = async (id, status) => {
+        await updateRows('items', `item_id=eq.${id}`, { status }, i => i.item_id === id);
+        go('admin.html', `Item #${id} marked ${status}.`);
+      };
+
+      window.modClaim = async (cid, status) => {
+        const c = db.claims.find(x => x.claim_id === cid);
+        await updateRows('claims', `claim_id=eq.${cid}`, { status }, x => x.claim_id === cid);
+        if (status === 'Approved' && c) {
+          await updateRows('items', `item_id=eq.${c.item_id}`, { status: 'Claimed' }, i => i.item_id === c.item_id);
+        }
+        go('admin.html', `Claim #${cid} ${status.toLowerCase()}.`);
+      };
 
       document.getElementById('exp-btn').addEventListener('click', async () => {
         const cutoff = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
         const old = db.items.filter(i => i.status === 'Open' && i.item_date < cutoff);
         await updateRows('items', `status=eq.Open&item_date=lt.${cutoff}`, { status: 'Expired' }, i => i.status === 'Open' && i.item_date < cutoff);
         go('admin.html', `${old.length} old items expired.`);
-      });
-
-      document.getElementById('reset-btn').addEventListener('click', () => {
-        if (isSupabaseReady()) {
-          alert('To reset the live Supabase database, re-run supabase_setup.sql in the SQL Editor.');
-          return;
-        }
-        if (!confirm('Reset all changes and restore demo data?')) return;
-        localStorage.removeItem(DB_KEY);
-        go('admin.html', 'Demo data restored.');
       });
 
       window.delItem = async id => {

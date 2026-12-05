@@ -10,7 +10,6 @@
 </head>
 <body>
   <div class="frame">
-    <nav></nav>
     <div id="flash"></div>
 
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
@@ -18,16 +17,17 @@
       <a class="btn sm w" href="chats.html">&larr; All chats</a>
     </div>
     <p id="chat-with" style="margin:6px 0 12px;color:var(--muted);font-size:.86rem"></p>
-    <div class="msgs" id="box"></div>
+    <div class="msgs" id="box">
+      <div class="skel" style="height:44px;width:65%;border-radius:18px"></div>
+      <div class="skel" style="height:44px;width:55%;justify-self:end;border-radius:18px"></div>
+      <div class="skel" style="height:44px;width:70%;border-radius:18px"></div>
+    </div>
     <form class="form" id="chat-form">
       <input id="msg-input" placeholder="Type a message..." autocomplete="off" required>
       <button>Send</button>
     </form>
   </div>
 
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="app.js"></script>
   <script>
     (async () => {
@@ -67,8 +67,8 @@
       document.getElementById('chat-title').textContent = item.title;
       document.getElementById('chat-with').innerHTML = `Chatting with ${e(other.name)}.${other.phone ? ` Phone: <b>${e(other.phone)}</b>` : ''}`;
 
-      async function renderMsgs() {
-        const fresh = await loadDB();
+      async function renderMsgs(force = false) {
+        const fresh = await loadDB(force);
         const msgs = fresh.messages.filter(m =>
           mode === 'claim'
             ? m.claim_id === claimId
@@ -100,7 +100,7 @@
       });
 
       await renderMsgs();
-      setInterval(renderMsgs, 4000);
+      setInterval(() => renderMsgs(true), 4000);
     })();
   </script>
 </body>

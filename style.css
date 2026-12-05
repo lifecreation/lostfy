@@ -285,3 +285,30 @@ label{font-weight:700;font-size:.82rem;display:grid;gap:6px}
   body{padding:0}
   .frame{min-height:100dvh;border-radius:0}
 }
+
+/* Skeleton Shimmer Loaders */
+@keyframes shimmer{
+  0%{background-position:200% 0}
+  100%{background-position:-200% 0}
+}
+.skel{
+  background:linear-gradient(90deg,#e4e9f4 25%,#f4f7fc 50%,#e4e9f4 75%);
+  background-size:200% 100%;
+  animation:shimmer 1.3s infinite linear;
+  border-radius:10px;
+}
+.skel-row{
+  display:grid;gap:8px;padding:15px 16px;margin-bottom:12px;
+  background:var(--white);border-radius:22px;
+  box-shadow:var(--clay-out), var(--clay-in);
+}
+.skel-line{height:13px;width:72%}
+.skel-line.sm{height:10px;width:46%}
+.skel-bento{
+  border-radius:28px;min-height:142px;padding:16px;
+  background:linear-gradient(90deg,#e4e9f4 25%,#f4f7fc 50%,#e4e9f4 75%);
+  background-size:200% 100%;
+  animation:shimmer 1.3s infinite linear;
+  box-shadow:var(--clay-out), var(--clay-in);
+}
+.skel-bento.tall{min-height:220px}

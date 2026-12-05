@@ -10,7 +10,6 @@
 </head>
 <body>
   <div class="frame">
-    <nav></nav>
     <div id="flash"></div>
 
     <h1>Submit Report</h1>
@@ -22,19 +21,36 @@
           <option value="Found">I found an item</option>
         </select>
       </label>
-      <label>Item Name<input id="r-title" required placeholder="e.g. Black phone"></label>
-      <label>Description (color, brand, marks)<textarea id="r-desc" rows="3" placeholder="Any identifying details"></textarea></label>
+      <label>Item Name<input id="r-title" minlength="3" required placeholder="e.g. Black phone or iPhone 15"></label>
+      <label>Description<textarea id="r-desc" rows="3" maxlength="500" placeholder="Color, brand, marks (max 500 chars)"></textarea></label>
+      <label><span id="photo-label">Item Photo (optional)</span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn sm w" id="upload-btn">Choose File</button>
+          <button type="button" class="btn sm b" id="cam-btn">Open Camera</button>
+          <button type="button" class="btn sm r" id="clear-img-btn" style="display:none">Remove</button>
+        </div>
+        <input type="file" id="r-img" accept="image/*" hidden>
+        <input type="file" id="r-cam" accept="image/*" capture="environment" hidden>
+        <div id="cam-box" style="display:none;margin-top:8px">
+          <video id="cam-video" autoplay playsinline style="width:100%;max-height:220px;border-radius:14px;background:#000;object-fit:cover"></video>
+          <div style="display:flex;gap:8px;margin-top:6px">
+            <button type="button" class="btn sm b" id="snap-btn" style="flex:1">Capture Photo</button>
+            <button type="button" class="btn sm w" id="close-cam-btn">Cancel</button>
+          </div>
+        </div>
+        <img id="r-preview" alt="" style="display:none;max-height:160px;border-radius:14px;object-fit:cover;margin-top:6px">
+      </label>
       <label>Category<select id="r-cat"></select></label>
-      <label>Location<select id="r-loc"></select></label>
+      <label>Approximate Location
+        <select id="r-loc"></select>
+        <input id="r-loc-custom" placeholder="Type block, room, or campus spot..." style="display:none;margin-top:6px">
+      </label>
       <label>Date<input type="date" id="r-date" required></label>
-      <label>If found, where is it kept?<input id="r-kept" placeholder="e.g. Security Office"></label>
+      <label>Where is it kept? (private until claim is approved)<input id="r-kept" placeholder="e.g. Security Office"></label>
       <button id="rep-btn">Submit Report</button>
     </form>
   </div>
 
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="app.js"></script>
   <script>
     (async () => {
@@ -47,14 +63,116 @@
         const locSel = document.getElementById('r-loc');
         db.categories.forEach(c => catSel.innerHTML += `<option value="${c.category_id}">${e(c.name)}</option>`);
         db.locations.forEach(l => locSel.innerHTML += `<option value="${l.location_id}">${e(l.name)}</option>`);
+        locSel.innerHTML += `<option value="__custom__">+ Other (Type custom location)</option>`;
 
+        const customLocInput = document.getElementById('r-loc-custom');
+        locSel.addEventListener('change', () => {
+          const isCustom = locSel.value === '__custom__';
+          customLocInput.style.display = isCustom ? 'block' : 'none';
+          customLocInput.required = isCustom;
+          if (isCustom) customLocInput.focus();
+        });
+
+        const typeSel = document.getElementById('r-type');
+        const photoLabel = document.getElementById('photo-label');
+        const syncPhotoLabel = () => {
+          photoLabel.textContent = typeSel.value === 'Found' ? 'Item Photo (required)' : 'Item Photo (optional)';
+        };
         const t = param('type');
-        if (t === 'Lost' || t === 'Found') document.getElementById('r-type').value = t;
+        if (t === 'Lost' || t === 'Found') typeSel.value = t;
+        syncPhotoLabel();
+        typeSel.addEventListener('change', syncPhotoLabel);
         document.getElementById('r-date').value = new Date().toISOString().slice(0, 10);
+
+        let imageUrl = null;
+        let camStream = null;
+        const prev = document.getElementById('r-preview');
+        const clearBtn = document.getElementById('clear-img-btn');
+        const camBox = document.getElementById('cam-box');
+        const camVideo = document.getElementById('cam-video');
+
+        function setPhoto(dataUrl) {
+          imageUrl = dataUrl;
+          prev.src = dataUrl || '';
+          prev.style.display = dataUrl ? 'block' : 'none';
+          clearBtn.style.display = dataUrl ? 'inline-flex' : 'none';
+        }
+
+        function stopCamera() {
+          if (camStream) {
+            camStream.getTracks().forEach(t => t.stop());
+            camStream = null;
+          }
+          camBox.style.display = 'none';
+        }
+
+        async function handleFileInput(ev) {
+          const file = ev.target.files[0];
+          if (!file) return;
+          stopCamera();
+          setPhoto(await compressImage(file));
+        }
+
+        document.getElementById('upload-btn').addEventListener('click', () => document.getElementById('r-img').click());
+        document.getElementById('r-img').addEventListener('change', handleFileInput);
+        document.getElementById('r-cam').addEventListener('change', handleFileInput);
+        clearBtn.addEventListener('click', () => {
+          document.getElementById('r-img').value = '';
+          document.getElementById('r-cam').value = '';
+          setPhoto(null);
+        });
+        document.getElementById('close-cam-btn').addEventListener('click', stopCamera);
+
+        document.getElementById('cam-btn').addEventListener('click', async () => {
+          errEl.textContent = '';
+          if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+            try {
+              camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+              camVideo.srcObject = camStream;
+              camBox.style.display = 'block';
+              return;
+            } catch (_) {}
+          }
+          document.getElementById('r-cam').click();
+        });
+
+        document.getElementById('snap-btn').addEventListener('click', () => {
+          const w = camVideo.videoWidth || 640;
+          const h = camVideo.videoHeight || 480;
+          const scale = Math.min(1, 520 / w);
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(w * scale);
+          canvas.height = Math.round(h * scale);
+          canvas.getContext('2d').drawImage(camVideo, 0, 0, canvas.width, canvas.height);
+          setPhoto(canvas.toDataURL('image/jpeg', 0.72));
+          stopCamera();
+        });
 
         document.getElementById('report-form').addEventListener('submit', async ev => {
           ev.preventDefault();
           errEl.textContent = '';
+
+          const title = document.getElementById('r-title').value.trim();
+          const desc = document.getElementById('r-desc').value.trim();
+          const kept = document.getElementById('r-kept').value.trim();
+
+          if (typeSel.value === 'Found' && !imageUrl) {
+            errEl.textContent = 'Please upload or capture a photo of the found item.';
+            return;
+          }
+          if (!/[a-zA-Z]{2,}/.test(title)) {
+            errEl.textContent = 'Item Name must include letters (e.g. "iPhone 15" or "Blue Bottle"). Numbers-only names are not allowed.';
+            return;
+          }
+          if (desc && !/[a-zA-Z]{2,}/.test(desc)) {
+            errEl.textContent = 'Identifying Details must include descriptive words, not just numbers.';
+            return;
+          }
+          if (kept && !/[a-zA-Z]{2,}/.test(kept)) {
+            errEl.textContent = 'Storage location must include text (e.g. "Security Office"), not just numbers.';
+            return;
+          }
+
           const btn = document.getElementById('rep-btn');
           btn.disabled = true;
           btn.textContent = 'Submitting...';
@@ -82,12 +200,29 @@
               localStorage.setItem(USER_KEY, JSON.stringify({ ...u, id: reporterId }));
             }
 
+            let locationId = Number(locSel.value);
+            if (locSel.value === '__custom__') {
+              const customName = customLocInput.value.trim();
+              if (!/[a-zA-Z]{2,}/.test(customName)) {
+                errEl.textContent = 'Custom location must include letters (e.g. "Block 34 Room 204").';
+                return;
+              }
+              const existingLoc = fresh.locations.find(l => l.name.toLowerCase() === customName.toLowerCase());
+              if (existingLoc) {
+                locationId = existingLoc.location_id;
+              } else {
+                const newLoc = await insertRow('locations', { name: customName });
+                locationId = newLoc.location_id;
+              }
+            }
+
             const created = await insertRow('items', {
               type: document.getElementById('r-type').value,
               title: document.getElementById('r-title').value.trim(),
               description: document.getElementById('r-desc').value.trim(),
+              image_url: imageUrl,
               category_id: Number(catSel.value),
-              location_id: Number(locSel.value),
+              location_id: locationId,
               reported_by: reporterId,
               item_date: document.getElementById('r-date').value,
               kept_at: document.getElementById('r-kept').value.trim() || null,

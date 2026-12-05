@@ -31,6 +31,7 @@ CREATE TABLE items (
     type        VARCHAR(10) NOT NULL CHECK (type IN ('Lost','Found')),
     title       VARCHAR(100) NOT NULL,
     description TEXT,
+    image_url   TEXT,
     category_id INT NOT NULL REFERENCES categories(category_id),
     location_id INT NOT NULL REFERENCES locations(location_id),
     reported_by INT NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
@@ -45,9 +46,14 @@ CREATE TABLE claims (
     item_id      INT NOT NULL REFERENCES items(item_id) ON DELETE CASCADE,
     lost_item_id INT REFERENCES items(item_id) ON DELETE SET NULL,
     claimant_id  INT NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
+    proof_note   TEXT,
     status       VARCHAR(10) NOT NULL DEFAULT 'Pending' CHECK (status IN ('Pending','Approved','Rejected')),
     created_at   TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- If tables already exist in Supabase, run these 2 lines:
+-- ALTER TABLE items ADD COLUMN IF NOT EXISTS image_url TEXT;
+-- ALTER TABLE claims ADD COLUMN IF NOT EXISTS proof_note TEXT;
 
 CREATE TABLE messages (
     msg_id      SERIAL PRIMARY KEY,
@@ -68,10 +74,28 @@ CREATE INDEX idx_match ON items (category_id, location_id, status);
 
 -- Default Categories & Locations (needed for dropdowns)
 INSERT INTO categories (name) VALUES
-('Phone'), ('ID Card'), ('Bottle'), ('Books'), ('Bag'), ('Wallet'), ('Keys'), ('Other');
+('Electronics'), ('Stationery'), ('Personal Belonging'), ('Others');
 
 INSERT INTO locations (name) VALUES
-('Library'), ('Canteen'), ('Block A'), ('Block B'), ('Ground'), ('Hostel'), ('Parking');
+('Block 1 - 10'),
+('Block 13 - 15'),
+('Block 25 - 29'),
+('Block 30 (Admin Block)'),
+('Block 32'),
+('Block 33'),
+('Block 34 (CSE Block)'),
+('Block 36 - 38'),
+('Block 55 - 58'),
+('Central Library'),
+('Uni Mall'),
+('Shanti Devi Mittal Auditorium'),
+('Unipolis'),
+('Uni Hospital'),
+('Food Factory / Canteen'),
+('Boys Hostel (BH-1 to BH-8)'),
+('Girls Hostel (GH-1 to GH-6)'),
+('Main Gate / Parking'),
+('Sports Complex / Ground');
 
 -- View
 CREATE OR REPLACE VIEW open_items_view AS

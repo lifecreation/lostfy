@@ -10,19 +10,19 @@
 </head>
 <body>
   <div class="frame">
-    <nav></nav>
     <div id="flash"></div>
 
     <h1>Claims</h1>
     <h2>Claims on my found items</h2>
-    <div id="in-list"></div>
+    <div id="in-list">
+      <div class="skel-row"><div class="skel skel-line"></div><div class="skel skel-line sm"></div></div>
+    </div>
     <h2>My claims</h2>
-    <div id="out-list"></div>
+    <div id="out-list">
+      <div class="skel-row"><div class="skel skel-line"></div><div class="skel skel-line sm"></div></div>
+    </div>
   </div>
 
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="app.js"></script>
   <script>
     (async () => {
@@ -75,7 +75,8 @@
           btns = `<a class="btn b" href="chat.html?id=${c.claim_id}">Chat</a>`;
           if (item?.status === 'Claimed') btns += ` <button onclick="handleAction(${c.claim_id},'returned')">Mark Returned</button>`;
         }
-        return `<div class="row"><b class="chip ${c.status.toLowerCase()}">${e(c.status)}</b><span class="t">${e(item?.title)}</span><span>Claimed by ${e(who)}</span><span>${btns}</span></div>`;
+        const proof = c.proof_note ? ` &middot; Proof: "${e(c.proof_note)}"` : '';
+        return `<div class="row"><b class="chip ${c.status.toLowerCase()}">${e(c.status)}</b><span class="t">${e(item?.title)}</span><span>Claimed by ${e(who)}${proof}</span><span>${btns}</span></div>`;
       }).join('') : '<p>No incoming claims yet.</p>';
 
       const outgoing = db.claims
@@ -85,7 +86,8 @@
       document.getElementById('out-list').innerHTML = outgoing.length ? outgoing.map(c => {
         const item = db.items.find(i => i.item_id === c.item_id);
         const chatBtn = c.status === 'Approved' ? `<a class="btn b" href="chat.html?id=${c.claim_id}">Chat</a>` : '';
-        return `<div class="row"><b class="chip ${c.status.toLowerCase()}">${e(c.status)}</b><span class="t">${e(item?.title)}</span><span></span><span>${chatBtn}</span></div>`;
+        const pickup = c.status === 'Approved' && item?.kept_at ? `Pickup: ${e(item.kept_at)}` : (c.proof_note ? `Proof: "${e(c.proof_note)}"` : '');
+        return `<div class="row"><b class="chip ${c.status.toLowerCase()}">${e(c.status)}</b><span class="t">${e(item?.title)}</span><span>${pickup}</span><span>${chatBtn}</span></div>`;
       }).join('') : '<p>You have not sent any claims yet. <a href="items.html" style="text-decoration:underline">Browse items</a>.</p>';
 
       window.handleAction = handleAction;

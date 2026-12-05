@@ -10,7 +10,6 @@
 </head>
 <body>
   <div class="frame">
-    <nav></nav>
     <div id="flash"></div>
 
     <section class="hero-card">
@@ -31,14 +30,20 @@
     </section>
 
     <h2>Recent items</h2>
-    <div class="bento-grid" id="bento-grid"></div>
+    <div class="bento-grid" id="bento-grid">
+      <div class="skel-bento tall"></div>
+      <div class="bento-right">
+        <div class="skel-bento"></div>
+        <div class="skel-bento" style="min-height:66px"></div>
+      </div>
+    </div>
 
-    <div style="margin-top:16px" id="more-list"></div>
+    <div style="margin-top:16px" id="more-list">
+      <div class="skel-row"><div class="skel skel-line"></div><div class="skel skel-line sm"></div></div>
+      <div class="skel-row"><div class="skel skel-line"></div><div class="skel skel-line sm"></div></div>
+    </div>
   </div>
 
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="app.js"></script>
   <script>
     (async () => {

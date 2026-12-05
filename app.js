@@ -13,77 +13,14 @@ const FIREBASE_CONFIG = {
 const SUPABASE_URL = 'https://lswkgqrdablmqvqwlrgo.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imxzd2tncXJkYWJsbXF2cXdscmdvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYzMTM0MjUsImV4cCI6MjExMTg4OTQyNX0.VvFlI0wAPYkcBQE-0LsV5tmTWuTFjTpZz-zGY_-ikjk';
 
-const DB_KEY = 'lostfy_db_v1';
 const USER_KEY = 'lostfy_user';
 const FLASH_KEY = 'lostfy_flash';
-
-const SEED_DATA = {
-  categories: [
-    { category_id: 1, name: 'Phone' },
-    { category_id: 2, name: 'ID Card' },
-    { category_id: 3, name: 'Bottle' },
-    { category_id: 4, name: 'Books' },
-    { category_id: 5, name: 'Bag' },
-    { category_id: 6, name: 'Wallet' },
-    { category_id: 7, name: 'Keys' },
-    { category_id: 8, name: 'Other' }
-  ],
-  locations: [
-    { location_id: 1, name: 'Library' },
-    { location_id: 2, name: 'Canteen' },
-    { location_id: 3, name: 'Block A' },
-    { location_id: 4, name: 'Block B' },
-    { location_id: 5, name: 'Ground' },
-    { location_id: 6, name: 'Hostel' },
-    { location_id: 7, name: 'Parking' }
-  ],
-  students: [],
-  items: [],
-  claims: [],
-  messages: []
-};
-
-const ID_COL = {
-  categories: 'category_id',
-  locations: 'location_id',
-  students: 'student_id',
-  items: 'item_id',
-  claims: 'claim_id',
-  messages: 'msg_id'
-};
-
-function isFirebaseReady() {
-  return typeof firebase !== 'undefined' &&
-    FIREBASE_CONFIG.apiKey &&
-    !FIREBASE_CONFIG.apiKey.includes('YOUR_API_KEY');
-}
-
-function isSupabaseReady() {
-  return SUPABASE_URL && !SUPABASE_URL.includes('YOUR_SUPABASE_URL') &&
-         SUPABASE_ANON_KEY && !SUPABASE_ANON_KEY.includes('YOUR_SUPABASE_ANON_KEY');
-}
+const ID_COL = { categories: 'category_id', locations: 'location_id', students: 'student_id', items: 'item_id', claims: 'claim_id', messages: 'msg_id' };
 
 function getAuth() {
-  if (!isFirebaseReady()) return null;
+  if (typeof firebase === 'undefined') return null;
   if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
   return firebase.auth();
-}
-
-function getLocalDB() {
-  const raw = localStorage.getItem(DB_KEY);
-  if (!raw) {
-    localStorage.setItem(DB_KEY, JSON.stringify(SEED_DATA));
-    return structuredClone(SEED_DATA);
-  }
-  return JSON.parse(raw);
-}
-
-function saveLocalDB(db) {
-  localStorage.setItem(DB_KEY, JSON.stringify(db));
-}
-
-function nextId(arr, key) {
-  return arr.length ? Math.max(...arr.map(x => Number(x[key]) || 0)) + 1 : 1;
 }
 
 async function sbFetch(path, options = {}) {
@@ -97,110 +34,67 @@ async function sbFetch(path, options = {}) {
       ...(options.headers || {})
     }
   });
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(errText || `HTTP ${res.status}`);
-  }
+  if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
   const text = await res.text();
   return text ? JSON.parse(text) : [];
 }
 
-async function loadDB() {
-  if (!isSupabaseReady()) return getLocalDB();
-  const [categories, locations, students, items, claims, messages] = await Promise.all([
+let _dbPromise = null;
+
+async function loadDB(force = false) {
+  if (!force && _dbPromise) return _dbPromise;
+  _dbPromise = Promise.all([
     sbFetch('categories?order=category_id.asc'),
     sbFetch('locations?order=location_id.asc'),
     sbFetch('students?order=student_id.asc'),
     sbFetch('items?order=item_id.asc'),
     sbFetch('claims?order=claim_id.asc'),
     sbFetch('messages?order=msg_id.asc')
-  ]);
-  return { categories, locations, students, items, claims, messages };
+  ]).then(([categories, locations, students, items, claims, messages]) => ({
+    categories, locations, students, items, claims, messages
+  })).catch(err => {
+    _dbPromise = null;
+    throw err;
+  });
+  return _dbPromise;
 }
 
 async function insertRow(table, row) {
-  if (isSupabaseReady()) {
-    const rows = await sbFetch(table, { method: 'POST', body: JSON.stringify(row) });
-    return rows[0];
-  }
-  const db = getLocalDB();
-  const col = ID_COL[table];
-  const created = { [col]: nextId(db[table], col), ...row };
-  db[table].push(created);
-  saveLocalDB(db);
-  return created;
+  _dbPromise = null;
+  return (await sbFetch(table, { method: 'POST', body: JSON.stringify(row) }))[0];
 }
 
-async function updateRows(table, sbQuery, patch, localFilter) {
-  if (isSupabaseReady()) {
-    return sbFetch(`${table}?${sbQuery}`, { method: 'PATCH', body: JSON.stringify(patch) });
-  }
-  const db = getLocalDB();
-  const updated = [];
-  db[table].forEach(r => {
-    if (localFilter(r)) {
-      Object.assign(r, patch);
-      updated.push(r);
-    }
-  });
-  saveLocalDB(db);
-  return updated;
+async function updateRows(table, sbQuery, patch) {
+  _dbPromise = null;
+  return sbFetch(`${table}?${sbQuery}`, { method: 'PATCH', body: JSON.stringify(patch) });
 }
 
 async function deleteById(table, id) {
-  const col = ID_COL[table];
-  if (isSupabaseReady()) {
-    return sbFetch(`${table}?${col}=eq.${id}`, { method: 'DELETE' });
-  }
-  const db = getLocalDB();
-  db[table] = db[table].filter(r => r[col] !== id);
-  if (table === 'items') db.claims = db.claims.filter(c => c.item_id !== id);
-  saveLocalDB(db);
+  _dbPromise = null;
+  return sbFetch(`${table}?${ID_COL[table]}=eq.${id}`, { method: 'DELETE' });
 }
 
 async function syncStudentProfile(fbUser, extra = {}) {
   const email = fbUser.email.toLowerCase();
-  if (isSupabaseReady()) {
-    const existing = await sbFetch(`students?email=eq.${encodeURIComponent(email)}`);
-    if (existing.length) return existing[0];
-    return insertRow('students', {
-      name: extra.name || fbUser.displayName || email.split('@')[0],
-      roll_no: extra.roll_no || `STU-${Date.now().toString().slice(-5)}`,
-      email,
-      phone: extra.phone || null,
-      password: 'firebase_auth',
-      role: 'student'
-    });
-  }
-  const db = getLocalDB();
-  const existing = db.students.find(s => s.email.toLowerCase() === email);
-  if (existing) return existing;
+  const existing = await sbFetch(`students?email=eq.${encodeURIComponent(email)}`);
+  if (existing.length) return existing[0];
   return insertRow('students', {
     name: extra.name || fbUser.displayName || email.split('@')[0],
     roll_no: extra.roll_no || `STU-${Date.now().toString().slice(-5)}`,
     email,
     phone: extra.phone || null,
+    password: 'firebase_auth',
     role: 'student'
   });
 }
 
 async function loginWithGoogle() {
   const auth = getAuth();
-  if (!auth) {
-    alert('Please configure FIREBASE_CONFIG in app.js first.');
-    return;
-  }
+  if (!auth) return;
   try {
-    const provider = new firebase.auth.GoogleAuthProvider();
-    const res = await auth.signInWithPopup(provider);
+    const res = await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
     const s = await syncStudentProfile(res.user);
-    localStorage.setItem(USER_KEY, JSON.stringify({
-      id: s.student_id,
-      name: s.name,
-      role: s.role,
-      email: s.email,
-      uid: res.user.uid
-    }));
+    localStorage.setItem(USER_KEY, JSON.stringify({ id: s.student_id, name: s.name, role: s.role, email: s.email, uid: res.user.uid }));
     go('index.html', `Welcome, ${s.name.split(' ')[0]}!`);
   } catch (err) {
     const errEl = document.getElementById('err');
@@ -220,40 +114,65 @@ function me() {
 
 function need() {
   const u = me();
-  if (!u) {
-    location.href = 'login.html';
-    return null;
-  }
+  if (!u) { location.href = 'login.html'; return null; }
   return u;
 }
 
-function flash(msg) {
-  sessionStorage.setItem(FLASH_KEY, msg);
+function flash(msg) { sessionStorage.setItem(FLASH_KEY, msg); }
+function go(url, msg) { if (msg) flash(msg); location.href = url; }
+function param(name) { return new URLSearchParams(location.search).get(name) || ''; }
+function catName(db, id) { return db.categories.find(c => c.category_id === Number(id))?.name || ''; }
+function locName(db, id) { return db.locations.find(l => l.location_id === Number(id))?.name || ''; }
+function studentById(db, id) { return db.students.find(s => s.student_id === Number(id)); }
+
+function maskName(name) {
+  const n = String(name || 'User').trim();
+  return n.length <= 2 ? `${n[0]}*` : `${n[0]}${'*'.repeat(Math.min(4, n.length - 1))}`;
 }
 
-function go(url, msg) {
-  if (msg) flash(msg);
-  location.href = url;
+function findSmartMatches(db, item) {
+  const opposite = item.type === 'Lost' ? 'Found' : 'Lost';
+  const words = `${item.title} ${item.description || ''}`.toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2);
+  return db.items
+    .filter(x => x.type === opposite && x.status === 'Open' && x.item_id !== item.item_id)
+    .map(x => {
+      let score = 0;
+      if (x.category_id === item.category_id) score += 45;
+      if (x.location_id === item.location_id) score += 25;
+      const text = `${x.title} ${x.description || ''}`.toLowerCase();
+      score += Math.min(25, words.filter(w => text.includes(w)).length * 10);
+      const diffDays = Math.abs((new Date(x.item_date) - new Date(item.item_date)) / 86400000);
+      if (!isNaN(diffDays) && diffDays <= 7) score += 5;
+      return { item: x, score: Math.min(99, score) };
+    })
+    .filter(m => m.score >= 35)
+    .sort((a, b) => b.score - a.score);
 }
 
-function param(name) {
-  return new URLSearchParams(location.search).get(name) || '';
-}
-
-function catName(db, id) {
-  return db.categories.find(c => c.category_id === Number(id))?.name || '';
-}
-
-function locName(db, id) {
-  return db.locations.find(l => l.location_id === Number(id))?.name || '';
-}
-
-function studentById(db, id) {
-  return db.students.find(s => s.student_id === Number(id));
+function compressImage(file, maxW = 520) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = ev => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxW / img.width);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.72));
+      };
+      img.onerror = reject;
+      img.src = ev.target.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
 }
 
 function itemRowHtml(db, i) {
-  return `<a class="row" href="item.html?id=${i.item_id}"><b class="chip ${i.type.toLowerCase()}">${e(i.type)}</b><span class="t">${e(i.title)}</span><span>${e(catName(db, i.category_id))} / ${e(locName(db, i.location_id))}</span><span>${e(i.item_date)}</span></a>`;
+  const thumb = i.image_url ? `<img src="${e(i.image_url)}" alt="" style="width:42px;height:42px;object-fit:cover;border-radius:10px;grid-row:1/3">` : '';
+  return `<a class="row" href="item.html?id=${i.item_id}">${thumb}<b class="chip ${i.type.toLowerCase()}">${e(i.type)}</b><span class="t">${e(i.title)}</span><span>${e(catName(db, i.category_id))} / ${e(locName(db, i.location_id))}</span><span>${e(i.item_date)}</span></a>`;
 }
 
 async function renderShell() {
@@ -270,9 +189,6 @@ async function renderShell() {
       pending = db.claims.filter(c => c.status === 'Pending' && db.items.find(i => i.item_id === c.item_id)?.reported_by === u.id).length;
     } catch (_) {}
   }
-
-  const oldNav = frame.querySelector('nav');
-  if (oldNav) oldNav.remove();
 
   const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
   const header = document.createElement('header');
@@ -300,10 +216,8 @@ async function renderShell() {
 
   const logoutBtn = document.getElementById('logout-btn');
   if (logoutBtn) {
-    logoutBtn.addEventListener('click', async ev => {
+    logoutBtn.addEventListener('click', ev => {
       ev.preventDefault();
-      const auth = getAuth();
-      if (auth) await auth.signOut().catch(() => {});
       localStorage.removeItem(USER_KEY);
       go('index.html');
     });
